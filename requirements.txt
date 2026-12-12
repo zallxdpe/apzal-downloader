@@ -1,0 +1,4 @@
+flask>=3.0,<4
+gunicorn>=23
+# sengaja tidak dikunci: yt-dlp harus selalu terbaru
+yt-dlp[default,curl-cffi]
