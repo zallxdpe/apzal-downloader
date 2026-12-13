@@ -1,57 +1,32 @@
 # Apzal Downloader
 
-Unduh video (MP4) dan audio (MP3) dari YouTube, TikTok, Instagram, Facebook, X/Twitter,
-Vimeo, SoundCloud, Reddit, Pinterest,
-Dailymotion, Twitch, Streamable, Bilibili, Tumblr, dan Telegram (postingan publik).
-Default video maksimal 1080p (mengikuti sumbernya), audio MP3 128 kbps. Dibuat dengan Flask + yt-dlp.
+Web downloader tanpa login, tanpa akun, tanpa iklan. Tempel link, pilih format, unduh.
 
-## Penting
-- **GitHub Pages tidak bisa menjalankan web ini** karena butuh server Python. GitHub hanya
-  tempat menyimpan kode; web dijalankan di hosting seperti Render.
-- Spotify tidak didukung (DRM).
-- TikTok: diambil versi tanpa watermark jika tersedia. Watermark yang sudah menempel di
-  dalam video tidak bisa dihapus.
-- Unduh hanya konten milik sendiri atau yang diizinkan. Mengunduh bisa melanggar aturan platform.
+## Fungsi
+- Unduh video publik sebagai MP4 dan audio publik sebagai MP3, langsung dari browser.
+- Kualitas video 360p / 480p / 720p / 1080p, hanya jika kualitas itu tersedia dari sumber (fps mengikuti sumber, hingga 60 fps). Tidak ada upscaling.
+- Bitrate MP3 bisa dipilih 32-200 kbps. MP3 CBR menyesuaikan ke nilai standar terdekat (200 kbps menjadi 192 kbps). Konversi bitrate tidak menaikkan kualitas sumber.
+- Batas server: durasi maksimal 30 menit, ukuran file maksimal 300 MB per unduhan.
+- Link Spotify hanya menampilkan metadata (judul, artwork) dan tombol buka pemutaran resmi. Unduhan lagu Spotify tidak didukung karena lagu dilindungi DRM.
+- Validasi host dan proteksi SSRF aktif; hanya link publik yang diproses. Konten privat, login, paywall, dan DRM ditolak dengan pesan yang jelas.
 
-## Online-kan (GitHub + Render)
-1. Buat repository baru di https://github.com/new.
-2. **Add file > Upload files**, lalu upload *isi* folder ini (`app.py` harus ada di halaman
-   utama repo, folder `static` dan `tests` ikut). Commit.
-3. Di https://render.com login dengan GitHub, pilih **New > Web Service**, pilih repo tadi.
-4. Language: **Docker**. Pilih instance **Free**, lalu **Deploy**.
-5. Setelah selesai, bagikan alamat `https://nama-kamu.onrender.com`.
+## Cara pakai
+1. Buka halaman utama, tempel link publik, tekan **Cek link**.
+2. Pilih **MP4 (video)** atau **MP3 (audio)**.
+3. Untuk MP4: pilih kualitas yang tampil. Kualitas yang tidak tersedia dari sumber otomatis nonaktif dengan catatan "Tidak tersedia dari sumber".
+4. Untuk MP3: pilih bitrate 32-200 kbps (default 128 kbps).
+5. Tekan **Unduh**, tunggu proses selesai, lalu tekan **Simpan file**. Tekan **← Ganti link** untuk mengunduh lagi.
 
-Paket gratis biasanya "tidur" jika lama tidak dipakai, jadi akses pertama bisa lambat.
+## Platform yang didukung
+| Platform | Keterangan |
+|---|---|
+| YouTube | video & audio |
+| TikTok | video |
+| Facebook | video |
+| Instagram | video publik (konten privat/login ditolak) |
+| Videy | video |
+| Spotify | metadata + tautan pemutaran resmi saja (tanpa unduhan) |
 
-## Jalankan di komputer sendiri
-Butuh Python 3.11+, ffmpeg, dan Deno (untuk YouTube).
+Juga mendukung: X/Twitter, Vimeo, SoundCloud, Reddit, Pinterest, Dailymotion, Twitch, Streamable, Bilibili, Tumblr, Telegram.
 
-    pip install -r requirements.txt
-    python app.py
-
-Buka http://127.0.0.1:8000
-
-## Pengaturan (Environment variables)
-| Nama | Default | Arti |
-|---|---|---|
-| MAX_DURATION | 1800 | durasi maksimal (detik) |
-| MAX_FILESIZE_MB | 300 | ukuran maksimal per stream |
-| MAX_ACTIVE | 2 | unduhan bersamaan |
-| FILE_TTL | 900 | file dihapus setelah (detik) |
-| RATE_LIMIT | 15 | permintaan per menit per IP |
-| TRUSTED_PROXIES | 1 | jumlah proxy di depan server; isi 0 jika tanpa proxy |
-
-## Ganti nama dan foto
-Nama ada di `static/index.html`. Foto latar: timpa `static/bg.jpg`.
-
-## Cek fitur sebelum menambah fitur baru
-    python -m unittest discover -s tests
-
-Tes ini memakai yt-dlp tiruan: menguji logika server, bukan unduhan asli. Setelah deploy,
-coba satu link publik dari tiap platform.
-
-## Jika gagal
-- Semua platform mendadak gagal: deploy ulang tanpa cache (**Manual Deploy > Clear build cache &
-  deploy**) agar yt-dlp terbaru terpasang.
-- YouTube/Instagram meminta login: platform sering memblokir IP server hosting. Ini tidak
-  selalu bisa diatasi dari kode.
+API: `/api/info` (cek link), `/api/jobs` (mulai unduh), `/health` (status server).
