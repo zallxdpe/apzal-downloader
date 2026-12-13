@@ -1,5 +1,7 @@
 """Downloader video/audio: Flask + yt-dlp."""
+import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -8,7 +10,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections import defaultdict, deque
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 import yt_dlp
 from flask import Flask, jsonify, request, send_file
@@ -38,6 +40,8 @@ PLATFORMS = {
     "Bilibili": ("bilibili.com", "bilibili.tv", "b23.tv"),
     "Tumblr": ("tumblr.com",),
     "Telegram": ("t.me",),
+    "Videy": ("videy.co",),
+    "Spotify": ("spotify.com",),  # metadata & tautan resmi saja, unduhan diblokir (DRM)
 }
 QUALITIES = {"360", "480", "720", "1080"}
 NO_WM = "[format_note!*=?watermark][format_id!^=?download]"
@@ -101,6 +105,41 @@ def is_short_link(url):
         host.endswith("facebook.com") and p.path.startswith("/share/"))
 
 
+VIDEY_ID = re.compile(r"[A-Za-z0-9]{6,16}")
+
+
+def videy_cdn_urls(url):
+    """Videy belum punya extractor yt-dlp; videonya file langsung di cdn.videy.co.
+
+    Ekstensi mengikuti aturan resmi situsnya: id 9 karakter berakhiran "2" adalah .mov,
+    selain itu .mp4. Kedua kandidat tetap dihitung sebagai fallback.
+    """
+    p = urlsplit(url)
+    host = (p.hostname or "").lower()
+    if host == "cdn.videy.co":
+        if not p.path.lower().endswith((".mp4", ".mov")):
+            raise UserError("Link CDN Videy harus berakhiran .mp4 atau .mov.")
+        return url, None
+    vid = (parse_qs(p.query).get("id") or [""])[0].strip()
+    if not vid:
+        vid = p.path.strip("/").split("/")[-1]
+    if not VIDEY_ID.fullmatch(vid):
+        raise UserError("Link Videy tidak valid. Contoh: https://videy.co/v?id=xxxxxxxxx")
+    ext = "mov" if len(vid) == 9 and vid.endswith("2") else "mp4"
+    other = "mp4" if ext == "mov" else "mov"
+    return f"https://cdn.videy.co/{vid}.{ext}", f"https://cdn.videy.co/{vid}.{other}"
+
+
+def spotify_oembed(url):
+    """Metadata publik Spotify lewat endpoint oEmbed resminya; tanpa unduhan, tanpa DRM."""
+    req = urllib.request.Request(
+        "https://open.spotify.com/oembed?url=" + quote(url, safe=""),
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read(200000).decode("utf-8"))
+
+
 def resolve(url):
     """Ikuti link pendek secara manual; tiap lompatan tetap dicek domainnya."""
     for _ in range(5):
@@ -129,9 +168,8 @@ def read_request():
     if not isinstance(data, dict):
         raise UserError("Permintaan tidak valid.")
     url = str(data.get("url", "")).strip()
-    host = url.lower()
-    if "spotify.com" in host or host.startswith("spotify:"):
-        raise UserError("Spotify tidak didukung karena lagunya dilindungi DRM.")
+    if url.lower().startswith("spotify:"):
+        raise UserError("Gunakan tautan https://open.spotify.com/... , bukan URI spotify:.")
     if len(url) > 2000 or not platform_of(url):
         raise UserError("Link tidak valid atau platform belum didukung.")
     return url, data
@@ -163,11 +201,13 @@ def build_opts(kind, quality, folder):
         opts["postprocessors"] = [{
             "key": "FFmpegExtractAudio",
             "preferredcodec": "mp3",
-            "preferredquality": "128",
+            "preferredquality": "200",
         }]
     else:
-        opts["format"] = f"bv*{NO_WM}+ba/b{NO_WM}"
-        opts["format_sort"] = [f"res:{quality}", "vcodec:h264", "acodec:aac"]
+        # tinggi dibatasi pilihan pengguna; fps mengikuti sumber (60 fps dipakai jika ada).
+        # filter "?" (soft): format tanpa metadata tinggi (mis. file langsung Videy) tidak ditolak
+        opts["format"] = f"bv*[height<=?{quality}]{NO_WM}+ba/b[height<=?{quality}]{NO_WM}"
+        opts["format_sort"] = ["vcodec:h264", "acodec:aac"]
         opts["merge_output_format"] = "mp4"
         opts["postprocessors"] = [{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"}]
     return opts
@@ -196,6 +236,7 @@ def run_job(job_id, url, kind, quality):
     job = jobs[job_id]
     folder = job["folder"]
     reason = []
+    alt_url = None
 
     def check(info, *, incomplete=False):
         if info.get("is_live"):
@@ -211,11 +252,22 @@ def run_job(job_id, url, kind, quality):
 
     try:
         url = resolve(url)
+        platform = platform_of(url)
         opts = build_opts(kind, quality, folder)
+        if platform == "Videy":
+            url, alt_url = videy_cdn_urls(url)
+            opts["allowed_extractors"] = ["generic"]  # file langsung, host sudah divalidasi
         opts["match_filter"] = check
         opts["progress_hooks"] = [progress]
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+        except Exception as e:
+            if not alt_url:
+                raise
+            app.logger.info("videy mp4 gagal, mencoba .mov: %s", e)
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(alt_url, download=True)
         if reason:
             raise UserError(reason[-1])
         info = first_entry(info)
@@ -284,9 +336,27 @@ def health():
 @app.post("/api/info")
 def info_route():
     url, _ = read_request()
-    url = resolve(url)
+    platform = platform_of(url)
+    if platform == "Spotify":
+        try:
+            meta = spotify_oembed(url)
+        except Exception:
+            app.logger.warning("spotify oembed gagal")
+            raise UserError("Tidak bisa mengambil metadata Spotify. Pastikan tautan publik.")
+        return jsonify(
+            title=meta.get("title") or "Spotify",
+            thumbnail=meta.get("thumbnail_url"),
+            duration=0,
+            platform="Spotify",
+            official_url=url,
+            metadata_only=True,
+        )
+    opts = base_opts()
+    if platform == "Videy":
+        url, _alt = videy_cdn_urls(url)
+        opts["allowed_extractors"] = ["generic"]
     try:
-        with yt_dlp.YoutubeDL(base_opts()) as ydl:
+        with yt_dlp.YoutubeDL(opts) as ydl:
             info = first_entry(ydl.extract_info(url, download=False))
     except UserError:
         raise
@@ -304,6 +374,11 @@ def info_route():
 @app.post("/api/jobs")
 def create_job():
     url, data = read_request()
+    if platform_of(url) == "Spotify":
+        raise UserError(
+            "Unduhan Spotify tidak tersedia: lagu dilindungi DRM. "
+            "Buka tautan untuk memutar di aplikasi resmi."
+        )
     kind = data.get("kind")
     quality = str(data.get("quality", "1080"))
     if kind not in ("video", "audio") or quality not in QUALITIES:
