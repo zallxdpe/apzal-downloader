@@ -72,7 +72,10 @@ class Tests(unittest.TestCase):
             self.assertIsNotNone(server.platform_of(url), url)
 
     def test_defaults(self):
-        self.assertEqual(server.build_opts("audio", "1080", "d")["postprocessors"][0]["preferredquality"], "128")
+        self.assertEqual(server.build_opts("audio", "1080", "d")["postprocessors"][0]["preferredquality"], "200")
+        fmt = server.build_opts("video", "720", "d")["format"]
+        self.assertIn("height<=?720", fmt)
+        self.assertNotIn("res:", server.build_opts("video", "720", "d")["format_sort"])
         with mock.patch.object(server.threading, "Thread") as thread:
             self.post("/api/jobs", url="https://youtu.be/x", kind="video")
         self.assertEqual(thread.call_args.kwargs["args"][3], "1080")
@@ -84,10 +87,45 @@ class Tests(unittest.TestCase):
                     "https://youtube.com:8080/", "https://notx.com/a", "bukan link"):
             self.assertIsNone(server.platform_of(url), url)
 
-    def test_spotify_and_bad_body(self):
-        res = self.post("/api/info", url="https://open.spotify.com/track/a")
+    def test_spotify_metadata_only(self):
+        with mock.patch.object(server, "spotify_oembed",
+                               return_value={"title": "Lagu", "thumbnail_url": "https://i.scdn.co/x.jpg"}):
+            res = self.post("/api/info", url="https://open.spotify.com/track/a")
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(res.json["metadata_only"])
+            self.assertEqual(res.json["platform"], "Spotify")
+            self.assertEqual(res.json["official_url"], "https://open.spotify.com/track/a")
+        res = self.post("/api/jobs", url="https://open.spotify.com/track/a", kind="audio", quality="360")
+        self.assertEqual(res.status_code, 400)
         self.assertIn("DRM", res.json["error"])
         self.assertEqual(self.client.post("/api/info", data="x").status_code, 400)
+
+    def test_videy(self):
+        self.assertEqual(server.platform_of("https://videy.co/v?id=YhxXVVw3"), "Videy")
+        self.assertEqual(server.platform_of("https://cdn.videy.co/YhxXVVw3.mp4"), "Videy")
+        primary, alt = server.videy_cdn_urls("https://videy.co/v?id=YhxXVVw3")
+        self.assertEqual((primary, alt),
+                         ("https://cdn.videy.co/YhxXVVw3.mp4", "https://cdn.videy.co/YhxXVVw3.mov"))
+        primary, alt = server.videy_cdn_urls("https://videy.co/v?id=Abcdefg12")
+        self.assertTrue(primary.endswith(".mov"))
+        with self.assertRaises(server.UserError):
+            server.videy_cdn_urls("https://videy.co/v?id=bad id!!")
+        job_id, job = self.run_job("video")  # jalur videy lewat fake downloader
+        self.assertEqual(job["status"], "done", job)
+        res = self.client.get(f"/api/jobs/{job_id}/file")
+        self.assertEqual(res.data, b"data")
+        res.close()
+
+    def test_videy_invalid_via_api(self):
+        res = self.post("/api/info", url="https://videy.co/v?id=abcdefghijklmnopqrst")
+        self.assertEqual(res.status_code, 400)
+
+    def test_health_and_homepage(self):
+        res = self.client.get("/health")
+        self.assertEqual((res.status_code, res.json), (200, {"ok": True}))
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"Apzal Downloader", home.data)
 
     def test_info(self):
         res = self.post("/api/info", url="https://youtu.be/x")

@@ -3,4 +3,6 @@ services:
     name: apzal-downloader
     runtime: docker
     plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /health
