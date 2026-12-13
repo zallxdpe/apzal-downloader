@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let currentUrl = "";
+let spotifyOnly = false;
 let session = 0; // naik tiap ada link baru, supaya polling lama berhenti
 
 function say(text, isError = false) {
@@ -40,6 +41,8 @@ $("paste").addEventListener("click", async () => {
 $("url").addEventListener("input", () => {
   resetDownload();
   $("result").hidden = true;
+  $("openSrc").hidden = true;
+  spotifyOnly = false;
   say("");
 });
 
@@ -55,6 +58,9 @@ $("form").addEventListener("submit", async (event) => {
     const info = await api("api/info", { url });
     if (mine !== session) return;
     currentUrl = url;
+    spotifyOnly = Boolean(info.metadata_only);
+    $("openSrc").hidden = !info.official_url;
+    if (info.official_url) $("openSrc").href = info.official_url;
     $("title").textContent = info.title;
     const m = Math.floor(info.duration / 60);
     const s = String(info.duration % 60).padStart(2, "0");
@@ -62,7 +68,9 @@ $("form").addEventListener("submit", async (event) => {
     $("thumb").hidden = !info.thumbnail;
     if (info.thumbnail) $("thumb").src = info.thumbnail;
     $("result").hidden = false;
-    say("");
+    say(spotifyOnly
+      ? "Spotify: hanya metadata dan tautan resmi. Unduhan tidak tersedia karena lagu dilindungi DRM."
+      : "");
   } catch (error) {
     if (mine === session) say(error.message, true);
   } finally {
@@ -81,6 +89,10 @@ document.querySelectorAll("input[name=kind]").forEach((radio) =>
 $("quality").addEventListener("change", () => { resetDownload(); say(""); });
 
 $("download").addEventListener("click", async () => {
+  if (spotifyOnly) {
+    say("Unduhan Spotify tidak didukung (DRM). Gunakan tombol Buka di aplikasi resmi.", true);
+    return;
+  }
   resetDownload();
   const mine = session;
   $("download").disabled = true;
