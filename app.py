@@ -433,4 +433,5 @@ def job_file(job_id):
 
 
 if __name__ == "__main__":
-    app.run(port=int(os.getenv("PORT", 8000)))
+    # port 7860 = default Hugging Face Spaces; bisa dioverride lewat env PORT
+    app.run(port=int(os.getenv("PORT", 7860)))

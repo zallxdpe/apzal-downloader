@@ -1,3 +1,19 @@
+---
+title: Apzal Downloader
+emoji: "📥"
+colorFrom: blue
+colorTo: green
+sdk: docker
+pinned: false
+app_port: 7860
+tags:
+  - flask
+  - yt-dlp
+  - video-downloader
+  - youtube
+  - tiktok
+---
+
 # Apzal Downloader
 
 Web downloader tanpa login, tanpa akun, tanpa iklan. Tempel link, pilih format, unduh.

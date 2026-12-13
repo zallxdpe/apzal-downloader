@@ -13,7 +13,7 @@ COPY static ./static
 RUN useradd -m appuser
 USER appuser
 
-ENV PORT=8000
-EXPOSE 8000
+ENV PORT=7860
+EXPOSE 7860
 # wajib 1 worker: status unduhan disimpan di memori
 CMD ["sh", "-c", "gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:${PORT} app:app"]
