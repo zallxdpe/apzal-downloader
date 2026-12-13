@@ -72,7 +72,10 @@ class Tests(unittest.TestCase):
             self.assertIsNotNone(server.platform_of(url), url)
 
     def test_defaults(self):
-        self.assertEqual(server.build_opts("audio", "1080", "d")["postprocessors"][0]["preferredquality"], "200")
+        self.assertEqual(server.build_opts("audio", "1080", "d")["postprocessors"][0]["preferredquality"], "128")
+        self.assertEqual(server.build_opts("audio", "1080", "d", bitrate=200)["postprocessors"][0]["preferredquality"], "192")
+        self.assertEqual(server.build_opts("audio", "1080", "d", bitrate=96)["postprocessors"][0]["preferredquality"], "96")
+        self.assertEqual(server.effective_bitrate("bukan angka"), 128)
         fmt = server.build_opts("video", "720", "d")["format"]
         self.assertIn("height<=?720", fmt)
         self.assertNotIn("res:", server.build_opts("video", "720", "d")["format_sort"])
@@ -131,6 +134,16 @@ class Tests(unittest.TestCase):
         res = self.post("/api/info", url="https://youtu.be/x")
         self.assertEqual((res.status_code, res.json["platform"]), (200, "YouTube"))
 
+    def test_info_quality_availability(self):
+        FakeYDL.info = {"title": "a", "duration": 10, "formats": [
+            {"height": 360, "vcodec": "avc1", "fps": 30},
+            {"height": 720, "vcodec": "avc1", "fps": 60},
+            {"height": None, "vcodec": "none", "fps": None},
+        ]}
+        res = self.post("/api/info", url="https://youtu.be/x")
+        self.assertEqual(res.json["heights"], [360, 720])
+        self.assertEqual(res.json["fps"], 60)
+
     def test_video_and_audio(self):
         for kind, ext in (("video", ".mp4"), ("audio", ".mp3")):
             job_id, job = self.run_job(kind)
@@ -151,6 +164,22 @@ class Tests(unittest.TestCase):
     def test_bad_format(self):
         res = self.post("/api/jobs", url="https://youtu.be/x", kind="exe", quality="720")
         self.assertEqual(res.status_code, 400)
+
+    def test_bitrate_validation(self):
+        res = self.post("/api/jobs", url="https://youtu.be/x", kind="audio", quality="720", bitrate=300)
+        self.assertEqual(res.status_code, 400)
+        res = self.post("/api/jobs", url="https://youtu.be/x", kind="audio", quality="720", bitrate="abc")
+        self.assertEqual(res.status_code, 400)
+        res = self.post("/api/jobs", url="https://youtu.be/x", kind="audio", quality="720", bitrate=64)
+        self.assertEqual(res.status_code, 202)
+        with mock.patch.object(server.threading, "Thread") as thread:
+            self.post("/api/jobs", url="https://youtu.be/x", kind="audio", quality="720", bitrate=200)
+        self.assertEqual(thread.call_args.kwargs["args"][4], 200)
+
+    def test_job_status_has_audio_bitrate(self):
+        job_id, job = self.run_job("audio")
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual(self.client.get(f"/api/jobs/{job_id}").json["audio_bitrate"], 128)
 
     def test_busy_and_rate_limit(self):
         for i in range(server.MAX_ACTIVE):
