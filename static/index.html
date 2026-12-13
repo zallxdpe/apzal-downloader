@@ -14,7 +14,7 @@
   <main>
     <section class="glass">
       <h1>Apzal Downloader</h1>
-      <p class="sub">YouTube · TikTok · Instagram · Facebook · Videy · X · Twitch · Telegram dan lainnya</p>
+      <p class="sub">YouTube · TikTok · Instagram · Facebook · Spotify · Videy · X · Twitch · Telegram dan lainnya</p>
 
       <form id="form">
         <div class="row">
@@ -31,31 +31,40 @@
         <h2 id="title"></h2>
         <p id="meta" class="sub"></p>
 
-        <div class="segment" role="radiogroup" aria-label="Jenis file">
-          <label><input type="radio" name="kind" value="video" checked><span>Video MP4</span></label>
-          <label><input type="radio" name="kind" value="audio"><span>MP3 (maks 200 kbps)</span></label>
-        </div>
+        <div id="dlMenu">
+          <div class="segment" role="radiogroup" aria-label="Pilih jenis file">
+            <label><input type="radio" name="kind" value="video" checked><span>MP4 · Video</span></label>
+            <label><input type="radio" name="kind" value="audio"><span>MP3 · Audio</span></label>
+          </div>
 
-        <label id="qualityRow">Kualitas maksimal
-          <select id="quality">
-            <option value="360">360p</option>
-            <option value="480">480p</option>
-            <option value="720">720p</option>
-            <option value="1080" selected>1080p</option>
-          </select>
-        </label>
+          <div id="qualityRow">
+            <div id="chips"></div>
+            <p id="qualNote" class="mini" hidden></p>
+          </div>
+
+          <label id="bitrateRow" for="bitrate" hidden>Bitrate MP3
+            <select id="bitrate">
+              <option value="32">32 kbps</option>
+              <option value="64">64 kbps</option>
+              <option value="96">96 kbps</option>
+              <option value="128" selected>128 kbps</option>
+              <option value="160">160 kbps</option>
+              <option value="192">192 kbps</option>
+              <option value="200">200 kbps</option>
+            </select>
+          </label>
+        </div>
 
         <button type="button" id="download" class="primary">Unduh</button>
         <progress id="bar" max="100" value="0" hidden></progress>
-        <a id="save" class="primary" hidden>Simpan file</a>
-        <a id="openSrc" class="pill" hidden rel="noopener noreferrer" target="_blank">Buka di aplikasi resmi</a>
+        <a id="save" class="primary" hidden download>Simpan file</a>
+        <a id="openSrc" class="openBtn" hidden target="_blank" rel="noopener noreferrer">Buka di Spotify</a>
+        <button type="button" id="back" class="ghost">&larr; Ganti link</button>
       </div>
     </section>
-
-    <p class="note">Unduh hanya konten milik sendiri atau yang sudah diizinkan pemiliknya.
-    Kualitas video mengikuti sumber (maksimal 1080p; 60 fps jika tersedia, tanpa upscaling).
-    Spotify: hanya metadata dan tautan pemutaran resmi, tanpa unduhan karena DRM.</p>
   </main>
+
+  <p class="wm" aria-hidden="true">&copy; apzal_suprek<br>TT:@apzal_</p>
   <script src="app.js"></script>
 </body>
 </html>
